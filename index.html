@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Blood Lily</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #040102;
+      overflow: hidden;
+      touch-action: manipulation;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+    .ui {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      display: flex;
+      gap: 8px;
+      z-index: 10;
+    }
+    .btn {
+      background: rgba(20, 4, 8, 0.72);
+      color: #ffccd7;
+      border: 1px solid rgba(255, 45, 85, 0.35);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .btn.active {
+      background: rgba(220, 20, 60, 0.35);
+      border-color: rgba(255, 110, 140, 0.8);
+      color: #fff0f3;
+    }
+    .hint {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255, 180, 196, 0.45);
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="ui">
+    <button id="modeBtn" class="btn active">ASCII</button>
+    <button id="copyBtn" class="btn">COPY</button>
+  </div>
+  <div class="hint">tap to pulse</div>
+  <canvas id="c"></canvas>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      tg.setHeaderColor?.('#040102');
+      tg.setBackgroundColor?.('#040102');
+    }
+
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const modeBtn = document.getElementById('modeBtn');
+    const copyBtn = document.getElementById('copyBtn');
+
+    let mode = 'ASCII'; // 'ASCII' | 'TYPO'
+    let pulse = 0;
+    let pulseTime = 0;
+
+    const ASCII_RAMP = ' .:-=+*#%@';
+    const TYPO_PHRASE = 'BLOOD LILY ';
+
+    let w = window.innerWidth;
+    let h = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    // Офскрин-буфер, на котором рисуем лилию, а потом конвертируем в ASCII/TYPO
+    const off = document.createElement('canvas');
+    const octx = off.getContext('2d', { willReadFrequently: true });
+
+    let cols = 100;
+    let rows = 80;
+    let cellW = 8;
+    let cellH = 10;
+
+    function resize() {
+      w = window.innerWidth;
+      h = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const targetCellW = w < 480 ? 6.0 : 7.2;
+      const targetCellH = w < 480 ? 7.6 : 9.0;
+
+      cols = Math.max(58, Math.min(140, Math.floor(w / targetCellW)));
+      rows = Math.max(68, Math.min(140, Math.floor(h / targetCellH)));
+      cellW = w / cols;
+      cellH = h / rows;
+
+      off.width = cols;
+      off.height = rows;
+    }
+
+    resize();
+    window.addEventListener('resize', resize);
+
+    modeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      mode = mode === 'ASCII' ? 'TYPO' : 'ASCII';
+      modeBtn.textContent = mode;
+      tg?.HapticFeedback?.impactOccurred?.('light');
+    });
+
+    copyBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      try {
+        await navigator.clipboard.writeText(document.documentElement.outerHTML);
+        copyBtn.textContent = 'DONE';
+        setTimeout(() => (copyBtn.textContent = 'COPY'), 1200);
+        tg?.HapticFeedback?.notificationOccurred?.('success');
+      } catch {
+        copyBtn.textContent = 'ERR';
+        setTimeout(() => (copyBtn.textContent = 'COPY'), 1200);
+      }
+    });
+
+    window.addEventListener('pointerdown', () => {
+      pulse = 1;
+      pulseTime = 0;
+      tg?.HapticFeedback?.impactOccurred?.('medium');
+    });
+
+    // Капли крови
+    const drops = Array.from({ length: 14 }, (_, i) => ({
+      offsetX: (Math.random() - 0.5) * 0.45,
+      y: Math.random(),
+      speed: 0.14 + Math.random() * 0.18,
+      size: 0.7 + Math.random() * 1.1,
+      seed: i * 1.7
+    }));
+
+    // Рисует один заострённый лепесток лилии с прожилкой и светлым краем
+    function drawPetal(c, len, width, curl, brightness) {
+      c.save();
+
+      // Форма лепестка
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.bezierCurveTo(
+        -width * 0.85, -len * 0.25,
+        -width * 0.72, -len * 0.72,
+        curl * len * 0.16, -len
+      );
+      c.bezierCurveTo(
+        width * 0.72, -len * 0.72,
+        width * 0.85, -len * 0.25,
+        0, 0
+      );
+      c.closePath();
+
+      // Градиент от тёмной сердцевины к кроваво-алому и светлому кончику
+      const grad = c.createLinearGradient(0, 0, 0, -len);
+      const b = Math.max(0.4, Math.min(1.4, brightness));
+      grad.addColorStop(0.0, `rgb(${Math.floor(55 * b)}, ${Math.floor(4 * b)}, ${Math.floor(14 * b)})`);
+      grad.addColorStop(0.35, `rgb(${Math.floor(165 * b)}, ${Math.floor(12 * b)}, ${Math.floor(38 * b)})`);
+      grad.addColorStop(0.82, `rgb(${Math.floor(225 * b)}, ${Math.floor(34 * b)}, ${Math.floor(68 * b)})`);
+      grad.addColorStop(1.0, `rgb(${Math.floor(255 * Math.min(1, b * 0.95))}, ${Math.floor(185 * Math.min(1, b * 0.95))}, ${Math.floor(205 * Math.min(1, b * 0.95))})`);
+      c.fillStyle = grad;
+      c.fill();
+
+      // Светлая кромка лепестка
+      c.strokeStyle = 'rgba(255, 215, 226, 0.92)';
+      c.lineWidth = Math.max(0.7, len * 0.045);
+      c.stroke();
+
+      // Центральная прожилка
+      c.beginPath();
+      c.moveTo(0, -len * 0.06);
+      c.quadraticCurveTo(curl * len * 0.05, -len * 0.5, curl * len * 0.12, -len * 0.9);
+      c.strokeStyle = 'rgba(255, 195, 210, 0.55)';
+      c.lineWidth = Math.max(0.5, len * 0.03);
+      c.stroke();
+
+      c.restore();
+    }
+
+    function drawLilyToOffscreen(t) {
+      octx.clearRect(0, 0, cols, rows);
+      octx.fillStyle = '#000';
+      octx.fillRect(0, 0, cols, rows);
+
+      // Плавный цикл раскрытия + реакция на тап
+      const breath = 0.5 - 0.5 * Math.cos(t * 0.95);
+      const bloom = 0.58 + breath * 0.42 + pulse * 0.18;
+      const sway = Math.sin(t * 0.8) * 0.05;
+
+      const cx = cols * 0.5;
+      const cy = rows * 0.42;
+      const unit = Math.min(cols, rows * 0.82) * 0.44;
+
+      // Стебель
+      octx.save();
+      octx.beginPath();
+      octx.moveTo(cx, cy + unit * 0.1);
+      octx.quadraticCurveTo(cx - unit * 0.12, cy + unit * 0.72, cx + unit * 0.04, rows + 2);
+      octx.strokeStyle = 'rgb(120, 14, 34)';
+      octx.lineWidth = Math.max(1.4, unit * 0.09);
+      octx.lineCap = 'round';
+      octx.stroke();
+
+      // Два узких листа на стебле
+      octx.save();
+      octx.translate(cx - unit * 0.04, cy + unit * 0.68);
+      octx.rotate(-0.85 + sway);
+      drawPetal(octx, unit * 0.58, unit * 0.11, -0.25, 0.62);
+      octx.restore();
+
+      octx.save();
+      octx.translate(cx - unit * 0.01, cy + unit * 0.88);
+      octx.rotate(0.78 + sway * 0.8);
+      drawPetal(octx, unit * 0.52, unit * 0.1, 0.25, 0.55);
+      octx.restore();
+      octx.restore();
+
+      // 6 лепестков лилии (3 задних, 3 передних)
+      octx.save();
+      octx.translate(cx, cy);
+      octx.rotate(sway);
+
+      const backAngles = [-Math.PI / 2, -Math.PI / 2 + (Math.PI * 2) / 3, -Math.PI / 2 + (Math.PI * 4) / 3];
+      for (let i = 0; i < 3; i++) {
+        octx.save();
+        octx.rotate(backAngles[i] + Math.sin(t * 0.6 + i) * 0.04);
+        drawPetal(
+          octx,
+          unit * (0.86 + bloom * 0.26),
+          unit * (0.28 + bloom * 0.08),
+          (i === 1 ? 0.35 : -0.35) * bloom,
+          0.82
+        );
+        octx.restore();
+      }
+
+      const frontAngles = backAngles.map(a => a + Math.PI / 3);
+      for (let i = 0; i < 3; i++) {
+        octx.save();
+        octx.rotate(frontAngles[i] + Math.cos(t * 0.7 + i) * 0.05);
+        drawPetal(
+          octx,
+          unit * (0.78 + bloom * 0.28),
+          unit * (0.25 + bloom * 0.09),
+          (i === 0 ? 0.42 : -0.42) * bloom,
+          1.12
+        );
+        octx.restore();
+      }
+
+      // 6 светящихся тычинок + пестик
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2 + Math.sin(t * 1.1 + i) * 0.06 - Math.PI / 2;
+        const r = unit * (0.28 + bloom * 0.16);
+        const ex = Math.cos(ang) * r;
+        const ey = Math.sin(ang) * r;
+
+        octx.beginPath();
+        octx.moveTo(0, 0);
+        octx.quadraticCurveTo(ex * 0.45, ey * 0.45 - unit * 0.06, ex, ey);
+        octx.strokeStyle = 'rgba(255, 220, 230, 0.9)';
+        octx.lineWidth = Math.max(0.8, unit * 0.035);
+        octx.stroke();
+
+        octx.beginPath();
+        octx.arc(ex, ey, Math.max(1.1, unit * 0.055), 0, Math.PI * 2);
+        octx.fillStyle = '#fff3f6';
+        octx.fill();
+      }
+
+      // Сердцевина
+      octx.beginPath();
+      octx.arc(0, 0, Math.max(1.8, unit * 0.085), 0, Math.PI * 2);
+      octx.fillStyle = '#ffd6e0';
+      octx.fill();
+
+      octx.restore();
+
+      // Капли крови
+      for (const d of drops) {
+        d.y += d.speed * 0.016;
+        if (d.y > 1.05) {
+          d.y = 0.0;
+          d.offsetX = (Math.random() - 0.5) * 0.5;
+        }
+        const dx = cx + d.offsetX * cols * 0.85;
+        const dy = cy + d.y * (rows - cy);
+        octx.beginPath();
+        octx.arc(dx, dy, Math.max(0.75, d.size), 0, Math.PI * 2);
+        octx.fillStyle = `rgba(255, 35, 78, ${Math.max(0.25, 1 - d.y * 0.7)})`;
+        octx.fill();
+      }
+    }
+
+    let last = performance.now();
+
+    function render(now) {
+      const dt = Math.min(0.05, (now - last) * 0.001);
+      last = now;
+      const t = now * 0.001;
+
+      if (pulse > 0) {
+        pulseTime += dt;
+        pulse = Math.max(0, Math.exp(-pulseTime * 3.2));
+      }
+
+      drawLilyToOffscreen(t);
+      const img = octx.getImageData(0, 0, cols, rows).data;
+
+      ctx.fillStyle = '#040102';
+      ctx.fillRect(0, 0, w, h);
+
+      const fontSize = Math.max(6, Math.floor(cellH * 0.96));
+      ctx.font = `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+      ctx.textBaseline = 'top';
+
+      const shift = Math.floor(t * 10);
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = (y * cols + x) * 4;
+          const r = img[i];
+          const g = img[i + 1];
+          const b = img[i + 2];
+
+          const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+          if (lum < 0.04) continue;
+
+          let ch;
+          if (mode === 'ASCII') {
+            const idx = Math.min(ASCII_RAMP.length - 1, Math.floor(lum * ASCII_RAMP.length));
+            ch = ASCII_RAMP[idx];
+          } else {
+            ch = TYPO_PHRASE[(y * 5 + x + shift) % TYPO_PHRASE.length];
+            if (ch === ' ') ch = lum > 0.65 ? '*' : '.';
+          }
+
+          ctx.fillStyle = `rgb(${Math.min(255, Math.floor(r * 1.15))}, ${Math.min(255, Math.floor(g * 1.1))}, ${Math.min(255, Math.floor(b * 1.1))})`;
+          ctx.fillText(ch, x * cellW, y * cellH);
+        }
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
