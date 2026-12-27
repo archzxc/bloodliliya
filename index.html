@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blood Lily</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #070204;
+      --blood: #ff1e42;
+      --blood-dark: #6e0618;
+      --glow: rgba(255, 24, 62, 0.75);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      background:
+        radial-gradient(circle at 50% 42%, rgba(140, 8, 28, 0.35), transparent 62%),
+        var(--bg);
+      color: var(--blood);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      overflow: hidden;
+      padding: 16px;
+    }
+
+    .stage {
+      position: relative;
+      text-align: center;
+      user-select: none;
+    }
+
+    pre {
+      font-size: clamp(7px, 2.1vw, 13px);
+      line-height: 1.05;
+      letter-spacing: 0.04em;
+      text-shadow:
+        0 0 8px var(--glow),
+        0 0 22px rgba(190, 10, 38, 0.55);
+      animation: pulse 3.2s ease-in-out infinite;
+      white-space: pre;
+    }
+
+    .drip {
+      margin-top: 10px;
+      font-size: 12px;
+      letter-spacing: 0.25em;
+      color: rgba(255, 60, 90, 0.7);
+      text-transform: uppercase;
+    }
+
+    @keyframes pulse {
+      0%, 100% {
+        filter: brightness(0.92);
+        transform: scale(0.99);
+      }
+      50% {
+        filter: brightness(1.22);
+        transform: scale(1.015);
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="stage">
+    <pre id="lily"></pre>
+    <div class="drip">LILY // BLOOD // ASCII</div>
+  </main>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      tg.setHeaderColor?.('#070204');
+      tg.setBackgroundColor?.('#070204');
+    }
+
+    // Сетка лилии: буквы формируют контур и прожилки
+    const pattern = [
+      "              .::.              ",
+      "             :LILY:             ",
+      "            .BLOOD.             ",
+      "    ..     .LILYBLO.     ..     ",
+      "   :BLO.  .BLOODLIL.  .OBL:     ",
+      "  .LILYO..BLOODLILYO..OLILY.    ",
+      "  :BLOODLILYBLOODLILYBLOODL:    ",
+      "  .LILYBLOODLILYBLOODLILYBL.    ",
+      "   :BLOODLILYBLOODLILYBLOOD:    ",
+      "    .OLILYBLOODLILYBLOODLO.     ",
+      "     .:BLOODLILYBLOODLIL:.      ",
+      "       .:OBLOODLILYBLO:.        ",
+      "         .:LILYBLOOD:.          ",
+      "           :BLOODLI:            ",
+      "           :LILYBLO:            ",
+      "           :BLOODLI:            ",
+      "            |LILY|              ",
+      "           /BLOOD\\              ",
+      "          | LILY |              ",
+      "          |  .i. |              ",
+      "          |  :;: |              ",
+      "          .  .:.  .             "
+    ];
+
+    const letters = "BLOODLILYbloodlily*#@";
+    const el = document.getElementById("lily");
+
+    function render(tick = 0) {
+      const lines = pattern.map((row, y) =>
+        [...row].map((ch, x) => {
+          if (ch === " " || ch === ".") return ch;
+          const idx = (x * 3 + y * 7 + tick) % letters.length;
+          return /[A-Za-z|\\/:\-*#@]/.test(ch) && Math.random() > 0.35
+            ? ch
+            : letters[idx];
+        }).join("")
+      );
+      el.textContent = lines.join("\n");
+    }
+
+    render(0);
+    setInterval(() => render(Math.floor(Date.now() / 180)), 180);
+  </script>
+</body>
+</html>
