@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Blood Lily</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #040102;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+    }
+    pre {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: clamp(6px, 1.45vw, 11px);
+      line-height: 1.02;
+      letter-spacing: 0.02em;
+      white-space: pre;
+      user-select: none;
+      text-shadow: 0 0 10px rgba(255, 24, 64, 0.45);
+    }
+    .edge { color: #ffd6df; }
+    .mid  { color: #d91c43; }
+    .deep { color: #6e091d; }
+    .core { color: #2b030b; }
+  </style>
+</head>
+<body>
+  <pre id="screen"></pre>
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      tg.setHeaderColor?.('#040102');
+      tg.setBackgroundColor?.('#040102');
+    }
+
+    const W = 88;
+    const H = 56;
+    const PHRASE = 'let it bloom ';
+    const el = document.getElementById('screen');
+
+    // Многоугольники лепестков (в координатах сетки W x H)
+    const BASE_POLYS = [
+      // Центральный бутон
+      { layer: 0, pts: [[-7,-8],[7,-8],[10,0],[7,9],[-7,9],[-10,0]] },
+      // Левый лепесток
+      { layer: 1, pts: [[-26,-5],[-10,-11],[-5,2],[-12,11],[-29,7]] },
+      // Правый лепесток
+      { layer: 1, pts: [[26,-5],[10,-11],[5,2],[12,11],[29,7]] },
+      // Верхний лепесток
+      { layer: 2, pts: [[-14,-18],[0,-23],[14,-18],[11,-7],[-11,-7]] },
+      // Нижний лепесток
+      { layer: 2, pts: [[-18,8],[0,16],[18,8],[10,16],[-10,16]] },
+      // Внешние крылья раскрытия
+      { layer: 3, pts: [[-38,-2],[-22,-13],[-14,3],[-24,14],[-41,8]] },
+      { layer: 3, pts: [[38,-2],[22,-13],[14,3],[24,14],[41,8]] }
+    ];
+
+    function pointInPoly(x, y, poly) {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1];
+        const xj = poly[j][0], yj = poly[j][1];
+        const hit = ((yi > y) !== (yj > y)) &&
+          (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-6) + xi);
+        if (hit) inside = !inside;
+      }
+      return inside;
+    }
+
+    function nearEdge(x, y, poly) {
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [x1, y1] = poly[j];
+        const [x2, y2] = poly[i];
+        const dx = x2 - x1, dy = y2 - y1;
+        const len2 = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / len2));
+        const px = x1 + t * dx, py = y1 + t * dy;
+        if (Math.hypot(x - px, y - py) < 1.05) return true;
+      }
+      return false;
+    }
+
+    // Таймлайн как в клипе: blo_ -> бутон -> раскрытие -> сворачивание
+    const SEQUENCE = [
+      { mode: 'intro', p: 0 },
+      { mode: 'bloom', p: 0.18 },
+      { mode: 'bloom', p: 0.42 },
+      { mode: 'bloom', p: 0.72 },
+      { mode: 'bloom', p: 1.0 },
+      { mode: 'bloom', p: 1.0 },
+      { mode: 'bloom', p: 0.55 },
+      { mode: 'bloom', p: 0.2 },
+      { mode: 'intro', p: 1 }
+    ];
+
+    let step = 0;
+
+    function draw() {
+      const item = SEQUENCE[step % SEQUENCE.length];
+      step++;
+
+      if (item.mode === 'intro') {
+        const padTop = '\n'.repeat(Math.floor(H / 2));
+        const cursor = item.p === 0 ? '_' : ' ';
+        el.innerHTML = `${padTop}${' '.repeat(Math.floor(W / 2) - 2)}<span class="edge">blo${cursor}</span>`;
+        return;
+      }
+
+      const cx = W / 2;
+      const cy = H / 2 + 1;
+      const scaleX = 0.35 + item.p * 0.72;
+      const scaleY = 0.55 + item.p * 0.55;
+
+      const polys = BASE_POLYS
+        .filter(p => p.layer === 0 || item.p >= p.layer * 0.25)
+        .map(p => ({
+          layer: p.layer,
+          pts: p.pts.map(([x, y]) => [cx + x * scaleX, cy + y * scaleY])
+        }));
+
+      const out = [];
+      for (let y = 0; y < H; y++) {
+        let row = '';
+        let currentCls = '';
+        for (let x = 0; x < W; x++) {
+          let ch = ' ';
+          let cls = '';
+
+          for (let i = polys.length - 1; i >= 0; i--) {
+            const poly = polys[i];
+            if (pointInPoly(x, y, poly.pts)) {
+              if (nearEdge(x, y, poly.pts)) {
+                ch = (x + y) % 2 === 0 ? '-' : '+';
+                cls = 'edge';
+              } else {
+                const distCenter = Math.hypot((x - cx) / 22, (y - cy) / 14);
+                const tChar = PHRASE[(x + y * 3 + step * 2) % PHRASE.length];
+                ch = tChar === ' ' ? (distCenter < 0.35 ? '#' : ':') : tChar.toUpperCase();
+                cls = distCenter < 0.28 ? 'core' : (poly.layer === 0 ? 'mid' : 'deep');
+              }
+              break;
+            }
+          }
+
+          if (cls !== currentCls) {
+            if (currentCls) row += '</span>';
+            if (cls) row += `<span class="${cls}">`;
+            currentCls = cls;
+          }
+          row += ch;
+        }
+        if (currentCls) row += '</span>';
+        out.push(row);
+      }
+
+      el.innerHTML = out.join('\n');
+    }
+
+    draw();
+    setInterval(draw, 420);
+  </script>
+</body>
+</html>
